@@ -1,0 +1,19 @@
+{
+    "model": "TF-IDF + Logistic Regression",
+    "class_weight": "balanced",
+    "evaluation_split": "validation",
+    "train_samples": 6770,
+    "validation_samples": 1195,
+    "test_samples": 2110,
+    "random_seed": 42,
+    "sklearn_version": "1.10.0",
+    "model_size_mb": 2.93,
+    "validation_metrics": {
+        "Accuracy": 0.703765690376569,
+        "Balanced Accuracy": 0.6815014736335593,
+        "Macro-F1": 0.6727058830127935,
+        "Weighted-F1": 0.7061637950243485,
+        "Negative Recall": 0.7338308457711443,
+        "Positive Recall": 0.5906735751295337
+    }
+}

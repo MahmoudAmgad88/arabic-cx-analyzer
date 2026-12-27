@@ -1,0 +1,14 @@
+{
+    "model": "TF-IDF + Logistic Regression",
+    "dataset": "Synthetic Egyptian Arabic",
+    "split_strategy": "Template-disjoint",
+    "training_samples": 400,
+    "validation_samples": 100,
+    "testing_samples": 100,
+    "reviewed_samples": 100,
+    "validation_accuracy": 1.0,
+    "validation_macro_f1": 1.0,
+    "challenge_correct": 4,
+    "challenge_total": 10,
+    "model_size_mb": 0.0318
+}

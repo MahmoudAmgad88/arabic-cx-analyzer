@@ -1,0 +1,11 @@
+﻿Message,Expected,Predicted,Max Probability,Correct
+كل ما أكلمكم محدش بيرد عليا,complaint,technical_issue,0.2952826017083602,False
+الموظف قفل السكة في وشي,complaint,technical_issue,0.31385776541728316,False
+انتوا خصمتوا مني فلوس ليه,billing,complaint,0.23765461001403798,False
+دفعت الفاتورة ولسه ظاهر إني مدفعتش,billing,billing,0.4291141895788117,True
+الواي فاي واقع من الصبح,technical_issue,complaint,0.36061084243411595,False
+الموبايل مش لاقط شبكة خالص,technical_issue,technical_issue,0.45246412739073394,True
+اقفلولي الخدمة دي نهائي,cancellation,cancellation,0.36311176621366636,True
+مش محتاج الباقة دي تاني شيلوها,cancellation,billing,0.25837126818182266,False
+عندكم فرع في مدينة نصر,inquiry,billing,0.34493458448006425,False
+إيه أحدث عروض الخطوط الجديدة,inquiry,inquiry,0.567094922683189,True
