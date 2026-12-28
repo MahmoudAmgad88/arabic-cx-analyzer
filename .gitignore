@@ -15,3 +15,36 @@ models/
 
 # Notebook cache
 .ipynb_checkpoints/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Local configuration
+.vscode/
+.env.*
+
+# Model artifacts
+*.bin
+*.onnx
+*.ckpt
+*.pkl
+*.safetensors
+
+# Local archives and backups
+*.zip
+*_backup.py
+
+# Private prediction and annotation files
+validation_predictions.csv
+combined_validation_predictions.csv
+review_20.csv
+errors_reviewed.csv
+ner_human_labels.json
+ner_predictions.json
+
+# Training checkpoints
+epoch_*/
+checkpoints/

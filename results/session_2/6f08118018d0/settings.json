@@ -1,0 +1,19 @@
+{
+  "base": "CAMeL-Lab/bert-base-arabic-camelbert-da",
+  "seed": 42,
+  "max_length": 64,
+  "batch_size": 16,
+  "epochs": 3,
+  "patience": 1,
+  "lr": 2e-05,
+  "decay": 0.01,
+  "warmup": 127,
+  "labels": {
+    "negative": 0,
+    "neutral": 1,
+    "positive": 2
+  },
+  "loss": "unweighted cross entropy",
+  "precision": "fp16",
+  "version": 1
+}

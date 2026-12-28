@@ -1,0 +1,4 @@
+sentiment,support,reference_correct,fine_correct,delta_correct
+neutral,600,337,478,141
+negative,402,330,319,-11
+positive,193,157,121,-36
