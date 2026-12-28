@@ -48,3 +48,6 @@ ner_predictions.json
 # Training checkpoints
 epoch_*/
 checkpoints/
+# Windows metadata
+desktop.ini
+Thumbs.db

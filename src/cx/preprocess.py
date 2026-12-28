@@ -1,8 +1,7 @@
 import re
 import unicodedata
 
-
-URL_PATTERN = re.compile(r"(?:https?://|www\.)[^\s]+", re.I)
+URL_PATTERN = re.compile(r"(?:https?://|www\.)[^\s]+", re.IGNORECASE)
 MENTION_PATTERN = re.compile(r"(?<!\w)@[A-Za-z0-9_]+")
 TASHKEEL_PATTERN = re.compile(r"[\u064B-\u065F\u0670]")
 REPEATED_PATTERN = re.compile(r"([ء-غف-ي])\1{2,}")

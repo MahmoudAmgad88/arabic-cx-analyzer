@@ -1,8 +1,8 @@
 import pytest
 
 from src.cx.preprocess import (
-    preprocess_arabic,
     light_preprocess,
+    preprocess_arabic,
 )
 
 

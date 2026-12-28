@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pandas as pd
 
-
 SEED = 42
 
 df = pd.read_csv(
