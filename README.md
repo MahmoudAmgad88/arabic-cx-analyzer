@@ -1,55 +1,124 @@
 # Arabic CX Analyzer
 
-**Egyptian Arabic · Sentiment and intent classification · Classical ML baselines**
+**Egyptian Arabic · Sentiment classification · Intent routing · Entity extraction**
 
-[Results](#results) · [Run locally](#run-locally) · [Data and leakage](#data-and-leakage) · [Error analysis](#error-analysis) · [Interview questions](#interview-questions) · [Next experiments](#next-experiments)
+[Results](#results) · [Local predictions](#local-predictions) · [Fine-tuning](#fine-tuning) · [Run locally](#run-locally) · [Data and leakage](#data-and-leakage) · [Error analysis](#error-analysis) · [Interview questions](#interview-questions) · [Next experiments](#next-experiments)
 
 > **النت مش شغال من امبارح**  
 > “The internet hasn't worked since yesterday.”
 
-The sentiment model predicted **negative**. The intent model predicted **technical issue**. Those answers support different decisions. A service team might use sentiment to prioritize follow-up and intent to route a message to the right queue.
+The local prototype routed this message to **technical_issue** and predicted **neutral** sentiment. A customer can describe an outage without using emotional language. A support queue that only looks for negative sentiment could miss this case.
 
-This personal project tests how far two small text classifiers can go with Arabic tweets and synthetic Egyptian telecom messages. Both run locally. The most informative result came from changing the wording of the intent examples.
+This personal project explores three questions in Arabic customer support. What is the customer trying to do? How does the message sound? Which names, locations or identifiers should follow it to the agent?
+
+**What you can reproduce here.** The [executed notebook](notebooks/01_eda.ipynb), preprocessing, classical models and baseline results are in this repository. The CAMeLBERT training results below come from a separate Colab run. The Session 2 notebook and result files have not been committed. The integrated predictions come from a local Windows CPU run. The full training notebook, local inference implementation and trained weights are outside this snapshot. The [quick start](#run-locally) covers the published baselines.
 
 ## Results
 
-| Evaluation | Examples | Accuracy | Macro-F1 | What to remember |
-|---|---:|---:|---:|---|
-| Sentiment · default | 1,195 | 70.13% | 62.34% | Missed 137 of 193 positives |
-| **Sentiment · balanced** | **1,195** | **70.38%** | **67.27%** | Selected by validation macro-F1 |
-| ↳ Egyptian | 262 | 69.47% | 65.92% | Negative F1 reached 80.93% |
-| ↳ Sarcastic | 192 | 77.60% | 43.55% | 174 examples were negative |
-| Intent · synthetic validation | 100 | 100% | 100% | Unseen templates, familiar topics |
-| Intent · separate wording challenge | 10 | **4/10 correct** | — | Six misses on new phrasing |
+**Fine-tuned CAMeLBERT classified 918 of 1,195 validation tweets correctly.** That is 77 more than balanced logistic regression (LR). Macro-F1 improved by **7.11 percentage points**, from 67.27% to 74.38%.
 
-These are **validation results** plus a small diagnostic challenge. The 2,110 sentiment and 100 synthetic intent test examples remain reserved for final scoring. No contact-centre performance has been established.
+| Sentiment model | Correct | Accuracy | Macro-F1 | Egyptian F1¹ | Sarcastic F1¹ |
+|---|---:|---:|---:|---:|---:|
+| TF-IDF + balanced LR | 841 | 70.38% | 67.27% | 65.92% | 43.55% |
+| Off-the-shelf CAMeLBERT-DA | 824 | 68.95% | 68.41% | **71.11%** | 44.78% |
+| **Fine-tuned CAMeLBERT-DA** | **918** | **76.82%** | **74.38%** | 70.46% | **45.90%** |
 
-[Experiment summary](results/session_1_summary.csv) · [Class weighting](results/baseline_comparison.csv) · [Subgroups](results/subgroup_metrics.csv) · [Challenge predictions](results/intent_challenge.csv) · [Executed notebook](notebooks/01_eda.ipynb)
+¹ Both subgroup columns report **sentiment macro-F1** on overlapping slices of the same validation set. The Egyptian slice has 262 tweets and the sarcastic slice has 192. The model predicts sentiment in both cases. It does not detect sarcasm.
 
-## The one-minute explanation
+- **Model choice.** Epoch 1 had the best overall validation macro-F1. The reference classifier led on the Egyptian slice by 0.65 points and classified two more Egyptian tweets correctly. That small lead warrants a larger in-domain comparison.
+- **Intent.** A separate classifier got 100/100 synthetic validation messages right and only **4/10** independently phrased probes right. All validation topics also appeared in training. [See the diagnostic examples](#why-did-a-perfect-intent-score-fail-to-transfer).
+- **Entities.** The local run recovered an Arabic-digit order ID and a location. Entity-level precision and recall remain unmeasured.
 
-> I built two scikit-learn pipelines for Arabic customer messages. For sentiment I found 130 texts shared by the original training and test sets. I removed training overlaps and checked again after normalization, which exposed one more match. I compared two logistic regression models on the same split. Class weighting recovered 58 more positive messages, but cost 83 correct neutral predictions. Macro-F1 rose by 4.93 percentage points while accuracy barely moved. For intent I held out sentence templates. The model got all 100 synthetic validation examples right, then missed six of ten new phrasings. My next priority is to evaluate on independently written messages with unfamiliar vocabulary.
+The 2,110 sentiment test tweets and 100 synthetic intent test messages remain reserved. These are validation and diagnostic results. Performance on real customer conversations remains unknown.
 
-![Correct labels by sentiment before and after class weighting. Gains in negative and positive recall offset losses on neutral tweets.](docs/figures/weighting.png)
+[Baseline summary](results/session_1_summary.csv) · [Class weighting](results/baseline_comparison.csv) · [Subgroup metrics](results/subgroup_metrics.csv) · [Intent challenge](results/intent_challenge.csv)
 
-## How it works
+## Local predictions
+
+These are the two recorded outputs from the integrated command-line run. Scores are rounded maximum class probabilities. They have not been calibrated.
+
+| Message | Sentiment · score | Intent · score | Entities | Analysis time |
+|---|---|---|---|---:|
+| النت مش شغال من امبارح | neutral · 0.5321 | technical_issue · 0.4447 | None | 1,460.02 ms |
+| طلب رقم ٤٨٣٩٢١ اتأخر في القاهرة | neutral · 0.8233 | complaint · 0.3185 | ORDER ٤٨٣٩٢١ · LOC القاهرة | 68.10 ms |
+
+Neither message exceeded the sentiment token limit. These two observations time the analysis function after model initialization. They do not establish steady-state throughput, API latency or a percentile. There are no gold labels for these two examples.
+
+<details>
+<summary><strong>Inspect the second output and the three inference paths</strong></summary>
+
+```json
+{
+  "sentiment": {"label": "neutral", "score": 0.8233227133750916},
+  "intent": {"label": "complaint", "score": 0.3184946365264252},
+  "entities": [
+    {"type": "ORDER", "text": "٤٨٣٩٢١", "start": 8, "end": 14},
+    {"type": "LOC", "text": "القاهرة", "start": 24, "end": 31}
+  ],
+  "sentiment_truncated": false,
+  "latency_ms": 68.1
+}
+```
 
 ```mermaid
 flowchart TD
-    A["Raw Arabic message"] --> B["Shared preprocessing function"]
-    B --> C["Sentiment TF-IDF · 100,000 features"]
-    B --> D["Intent TF-IDF · 1,855 features"]
-    C --> E["Balanced logistic regression"]
-    D --> F["Default logistic regression"]
-    E --> G["Sentiment · 3 classes"]
-    F --> H["Intent · 5 classes"]
+    A["Original message"] --> B["Light preprocessing"]
+    B --> C["Fine-tuned CAMeLBERT"]
+    A --> D["Intent TF-IDF and logistic regression"]
+    A --> E["Token classification and ID patterns"]
+    C --> F["Sentiment"]
+    D --> G["Intent"]
+    E --> H["Entity spans"]
+    F --> I["One JSON response"]
+    G --> I
+    H --> I
 ```
 
-The pipelines share [preprocessing code](src/cx/preprocess.py) and a [model factory](src/cx/baseline.py). Each learns its own vocabulary, IDF weights and coefficients. Only message text enters the model. Dialect, source and sarcasm support evaluation.
+- **Sentiment** uses `light_preprocess` and the fine-tuned three-class model. The older [baseline example](#run-locally) predicts negative on the outage message. The table above records the newer model's neutral prediction.
+- **Intent** passes the original string to a saved scikit-learn pipeline. Its character TF-IDF vectorizer handles preprocessing internally. A top score of 0.3185 illustrates why forcing one of five labels can be risky.
+- **Entities** use [CAMeLBERT-DA NER](https://huggingface.co/CAMeL-Lab/bert-base-arabic-camelbert-da-ner) for names, places, organizations and miscellaneous entities. Regex handles Egyptian mobile numbers and order IDs. Identifier matches take precedence over overlapping model spans. Offsets are zero-based and end-exclusive, so `text[8:14]` returns `٤٨٣٩٢١`.
+
+The Windows loader selected the [Safetensors conversion](https://huggingface.co/CAMeL-Lab/bert-base-arabic-camelbert-da-ner/commit/ffc8ae4ccbc951047dac526147cb0ffb4a10373c) explicitly after the legacy NER checkpoint failed to load. The extraction rules are a prototype and can miss personal information.
+
+</details>
+
+## Fine-tuning
+
+I fine-tuned [CAMeLBERT-DA](https://huggingface.co/CAMeL-Lab/bert-base-arabic-camelbert-da) on the same 6,770 training rows used for the baseline. I selected checkpoints by validation macro-F1 so the largest class could not dominate the decision.
+
+| Epoch | Train loss | Validation loss | Accuracy | Macro-F1 | Egyptian macro-F1 |
+|---|---:|---:|---:|---:|---:|
+| **1 · selected** | 0.7457 | **0.5852** | **76.82%** | **74.38%** | **70.46%** |
+| 2 | 0.4608 | 0.6185 | 76.07% | 74.20% | 68.11% |
+
+Training loss fell while validation loss rose. With patience set to one epoch, the loop stopped after Epoch 2 and reloaded Epoch 1. This pattern is consistent with early overfitting. One split cannot establish how stable the difference is.
+
+<details>
+<summary><strong>Training settings, label mapping and possible overlap</strong></summary>
+
+| Decision | Recorded setting |
+|---|---|
+| Architecture | Full fine-tuning of 109,083,651 parameters, 12 encoder layers, hidden size 768, three output logits |
+| Inputs | Lightly cleaned text. Dialect, source and sarcasm reserved for analysis |
+| Token budget | Median 27, P95 41, P99 47, maximum 63 training tokens including special tokens. A cap of 32 would truncate 29.48% of rows. A cap of 64 retained all training rows |
+| Batching | Dynamic padding to a multiple of eight, 16 examples per batch, 424 training batches and 75 validation batches |
+| Optimization | Manual PyTorch loop on a Tesla T4, unweighted cross-entropy, AdamW at 2e-5, weight decay 0.01, gradient norm capped at 1.0 |
+| Schedule | Three epochs maximum, 127 linear warmup steps, then linear decay. FP16 gradient scaling skipped one update in Epoch 1 |
+| Validation | Evaluation mode with gradients disabled. Compare the same rows in their original order. Save the model and tokenizer at each completed epoch |
+
+The local class order is negative, neutral, positive. The [reference checkpoint](https://huggingface.co/CAMeL-Lab/bert-base-arabic-camelbert-da-sentiment) uses positive, negative, neutral. I mapped its outputs by label name before computing metrics.
+
+**Reference limitation.** The reference model card lists ASTD, ArSAS and SemEval as fine-tuning sources. [ArSarcasm](https://github.com/iabufarha/ArSarcasm) reannotated tweets from ASTD and SemEval. Exact row overlap with the reference model's training data is unknown. Its score provides context with a possible overlap risk.
+
+</details>
+
+## The one-minute explanation
+
+> I built an Arabic customer-message prototype that predicts sentiment and intent and extracts entities. After removing duplicate and overlapping tweets, I compared a character TF-IDF baseline with a Transformer on the same validation rows. Fine-tuning raised macro-F1 from 67.27% to 74.38%. Then I checked what improved. Compared with the off-the-shelf Transformer, the tuned model found 141 more neutral messages but missed 11 more negatives. That matters if the service team cares most about missed complaints. The intent model also exposed a weakness in my synthetic validation design. It got all 100 examples right, then missed six of ten fresh phrasings. I would validate routing on independently written Egyptian messages before acting on the scores.
 
 ## Run locally
 
-Use Python 3.12 and [uv](https://docs.astral.sh/uv/). Run these commands from a terminal. The last command generates or replaces the local synthetic CSV.
+These steps reproduce the classical baseline workflow. Use Python 3.12 and [uv](https://docs.astral.sh/uv/). Run these commands from a terminal. The last command generates or replaces the local synthetic CSV.
 
 ```bash
 git clone https://github.com/MahmoudAmgad88/arabic-cx-analyzer.git
@@ -70,7 +139,7 @@ Open [01_eda.ipynb](notebooks/01_eda.ipynb) in VS Code using the project's `.ven
 4. **Portability.** The intent save cell resets `PROJECT_ROOT` to a Windows drive. Remove that assignment elsewhere and keep the root detected earlier. If NumPy warns about shuffling pandas strings, use `templates = group["template_id"].unique().to_numpy(copy=True)` for the Arrow-backed array, or `np.array(group["template_id"].unique(), copy=True)` for either backend. Recheck split sizes and overlap.
 5. **Documentation.** Skip the final notebook cell that writes the earlier README section. It can append a second summary. Keep generated data, model binaries and raw personal details out of commits.
 
-After training, run this example from the project root in Python. Load only trusted, locally generated artifacts.
+After training the two baseline pipelines, run this example from the project root in Python. Load only trusted, locally generated artifacts.
 
 ```python
 from pathlib import Path
@@ -86,6 +155,7 @@ print(sentiment.predict(messages)[0], intent.predict(messages)[0])
 
 | Where to look | What to inspect |
 |---|---|
+| [Text cleaning](src/cx/preprocess.py) · [Baseline factory](src/cx/baseline.py) | Arabic normalization, light preprocessing and character TF-IDF with logistic regression |
 | [Preprocessing tests](tests/test_preprocess.py) | 22 cases covering spelling, invalid inputs, negation, emoji and more |
 | [Generator](src/cx/intent_data.py) · [Review sampler](src/cx/intent_review.py) | Recreate 600 examples and a 100-row review sample |
 | [pyproject.toml](pyproject.toml) · [uv.lock](uv.lock) | Declared dependencies and resolved versions |
@@ -153,7 +223,40 @@ The negative share differed by 22.49 points between Egyptian and MSA tweets. Sou
 
 ## Error analysis
 
+### Which predictions changed after fine-tuning?
+
+The tuned model got **193** validation messages right that the reference model missed. The reverse happened on **99** messages. Both were correct on 725 and both missed 178. The net gain was 94, concentrated in neutral messages.
+
+| Gold label | Support | Correct · reference | Correct · tuned | Change | Reference F1 | Tuned F1 |
+|---|---:|---:|---:|---:|---:|---:|
+| Negative | 402 | 330 | 319 | −11 | 73.83% | 77.52% |
+| Neutral | 600 | 337 | 478 | +141 | 66.67% | 79.67% |
+| Positive | 193 | 157 | 121 | −36 | 64.74% | 65.94% |
+
+**For complaint triage**, the reference model recovered 82.09% of negative tweets and the tuned model recovered 79.35%. The tuned model's higher negative precision (75.77% versus 67.07%) raised its negative F1. The preferred operating point depends on the cost of a missed complaint relative to an unnecessary escalation.
+
+<details>
+<summary><strong>Fine-tuned confusion matrix and the most useful error checks</strong></summary>
+
+Rows are gold labels. Columns are predicted labels.
+
+| Actual ↓ / Predicted → | Negative | Neutral | Positive |
+|---|---:|---:|---:|
+| Negative | **319** | 64 | 19 |
+| Neutral | 88 | **478** | 34 |
+| Positive | 14 | 58 | **121** |
+
+Of 277 errors, **244 (88.1%)** involved neutral as either the true or predicted class. The largest cell was neutral → negative (88). The 19 negative → positive errors deserve separate review if complaints are prioritized by sentiment.
+
+Sarcastic tweets had 80.73% accuracy and 45.90% macro-F1. Of those 192 tweets, 174 were negative, 16 neutral and just two positive. Always predicting negative would achieve 90.63% accuracy on this slice. The tuned model's positive F1 of 13.33% is especially sensitive to the two positive examples.
+
+The notebook sampled 20 errors. Full human review is pending. Reported speech, missing context, negation and ambiguous annotations are hypotheses to examine on the complete messages.
+
+</details>
+
 ### What changed with class weighting?
+
+![Correct labels by sentiment before and after class weighting. Gains in negative and positive recall offset losses on neutral tweets.](docs/figures/weighting.png)
 
 The balanced model recovered **28 negative and 58 positive** predictions while losing **83 neutral** ones. That left just **three extra correct messages** out of 1,195. The benefit depends on which errors matter.
 
@@ -190,7 +293,7 @@ Rows are true labels. Columns are predictions. Each entry below shows **default 
 
 </details>
 
-### Where does the model struggle?
+### Where does balanced logistic regression struggle?
 
 <details>
 <summary><strong>Compare Egyptian Arabic, MSA and sarcasm with sample counts</strong></summary>
@@ -260,7 +363,7 @@ print(intent_val["text"].map(lookup).eq(intent_val["final_intent"]).sum())
 </details>
 
 <details>
-<summary><strong>Read actual end-to-end predictions and propose a diagnostic test</strong></summary>
+<summary><strong>Inspect the earlier classical baseline predictions and a diagnostic test</strong></summary>
 
 | Notebook input | Sentiment | Intent | What to investigate |
 |---|---|---|---|
@@ -276,7 +379,7 @@ To test negation, compare `عندي مشكلة` with `مفيش مشكلة` and `
 
 ## Interview questions
 
-59 short answers grouped by topic. For a five-minute review, start with the one-minute explanation, then open **Metrics and model selection** and **Synthetic data, review and deployment**. Try answering aloud before reading each answer.
+67 short answers grouped by topic. For a five-minute review, start with the [one-minute explanation](#the-one-minute-explanation), then open **Metrics and model selection** and **Fine-tuning, inference and model trade-offs**. Try answering aloud before reading each answer.
 
 <details>
 <summary><strong>Problem framing and evidence</strong> · 7 questions</summary>
@@ -297,10 +400,10 @@ Billing covers money, technical issues cover faults, cancellation covers stoppin
 I prioritize the explicit requested action. In “النت بيفصل وعايز ألغي”, cancellation is primary. Multi-label classification could preserve both if the workflow needed it.
 
 **6. How does intent differ from NER?**  
-Intent identifies a goal. Named entity recognition locates spans such as a person or organization. A separate pattern can extract order IDs. Entity extraction is planned.
+Intent identifies a goal. Named entity recognition locates spans such as a person or organization. The prototype uses separate patterns to extract order IDs and phone numbers.
 
 **7. What can you claim today?**  
-Two local classifiers, preprocessing tests, validation results and a small challenge. Live accuracy, measured serving latency and business impact remain unknown.
+I measured sentiment on a held-out validation split, tested synthetic intent generalization and ran integrated local inference. NER quality, production latency and live business impact remain open.
 
 </details>
 
@@ -437,7 +540,7 @@ Yes, if the chosen objective improves and important error costs stay acceptable.
 No. It may increase false alarms. I would define the cost of missed complaints and unnecessary escalations, then validate the operating point against those costs.
 
 **46. Why evaluate Egyptian Arabic separately?**  
-It is the target dialect, but only 262 validation tweets are Egyptian. Negative recall was 79.39% and neutral recall 49.32%. The overall averages hide that gap.
+It is the target dialect, but only 262 validation tweets are Egyptian. The balanced LR baseline had negative recall of 79.39% and neutral recall of 49.32%. The overall averages hide that gap.
 
 **47. Did sarcasm cause the lower macro-F1?**  
 The association is real in this split, but the class mix differs sharply. Only two sarcastic examples were positive. Compare class-matched groups and collect more minority examples.
@@ -480,20 +583,50 @@ I reloaded both pipelines and compared validation predictions. I also checked se
 **58. How would you serve and monitor it?**  
 Load trusted models once, validate input, test the API and measure CPU latency percentiles. Monitor errors, class mix, unknown messages and dialect-level metrics using reviewed labels.
 
-**59. How would you compare CAMeLBERT fairly?**  
-Reuse the saved rows and label mapping, select checkpoints by validation macro-F1 and report the same subgroup metrics. Check for pretraining or fine-tuning overlap and compare latency and size as well.
+**59. How did you compare CAMeLBERT fairly?**  
+I reused the saved validation rows, aligned class names and reported the same subgroup metrics. The reference model shares data sources with the evaluation set, so I flag possible overlap.
+
+</details>
+
+<details>
+<summary><strong>Fine-tuning, inference and model trade-offs</strong> · 8 questions</summary>
+
+**60. Why choose 64 tokens?**  
+I measured tokenized training lengths with special tokens. The longest was 63 and the 99th percentile was 47. Dynamic padding reduces work further on batches of short messages.
+
+**61. Why give cross-entropy raw logits?**  
+Cross-entropy computes the log probabilities internally. Applying softmax first would change the objective. I use softmax for inference scores and argmax for the winning label.
+
+**62. What happens in one training step?**  
+I clear gradients, run a forward pass, scale the loss, backpropagate, unscale, clip the gradient norm and take an optimizer step. I advance the learning rate schedule only when the optimizer actually updates the weights.
+
+**63. Why restore Epoch 1?**  
+Validation macro-F1 decreased from 74.38% to 74.20% and validation loss increased. With patience of one, Epoch 1 remained the best saved checkpoint even though training loss kept falling.
+
+**64. How could a higher F1 hide more missed complaints?**  
+Compared with the reference checkpoint, negative precision improved while negative recall fell. I would evaluate recall and the human review workload at several thresholds on representative customer messages.
+
+**65. How do you avoid a label-order bug?**  
+I inspect each checkpoint's id2label mapping and remap the output columns by class name. Reference index 0 means positive, while index 0 in my model means negative.
+
+**66. How would you score NER?**  
+Count a true positive only when the message ID, start, end and entity type all match the human annotation. Score phone and order rules separately from learned entity types so the easy patterns cannot hide weak recognition of names.
+
+**67. What do two local timings tell you?**  
+They show that two calls completed. For a benchmark, time model loading separately, warm up the process, repeat representative requests and report sample size, machine, concurrency, median and p95.
 
 </details>
 
 ## Next experiments
 
-| Planned work | How to judge it |
+| Open question | Evidence needed |
 |---|---|
-| Fine-tune dialectal CAMeLBERT in PyTorch and compare an off-the-shelf checkpoint | Same split, validation macro-F1, per-class F1, Egyptian results, 20 reviewed errors and an overlap check |
-| Evaluate Arabic NER plus phone and order patterns | Entity-level precision and recall on 50 hand-labeled messages with exact spans and types |
-| Package FastAPI, Docker and CI | Test `/analyze` and `/health`, run lint and tests, measure CPU latency and image size |
-| Run a local PySpark batch report | Reconcile row counts and negative share by intent with a small reference calculation |
+| Can another developer reproduce the Transformer run? | Publish a cleaned notebook, dependencies and aggregate metrics. Check the split counts and label map on restart. |
+| Which messages are missed? | Review all 20 sampled errors against complete text and record evidence for each category. |
+| Does entity extraction generalize? | Label the 50 synthetic diagnostic messages independently and measure exact-span precision, recall and F1 by type. |
+| Does the local API work with the trained weights? | Verify health, a valid Arabic request and invalid input. Measure repeat latency before setting service targets. |
+| Would this work in a customer queue? | Evaluate on independently authored Egyptian messages, including unfamiliar topics, multi-intent requests and unknown cases. |
 
-These are planned milestones. The current deliverable is the classical ML baseline. Before any operational use, evaluate on representative data, protect personal information and define when a person should review a prediction.
+Containerization, continuous integration and a local PySpark report remain follow-up work. Keep raw customer data, annotated reviews, credentials and model binaries out of public commits.
 
 [Back to results](#results)
