@@ -11,7 +11,7 @@ The local prototype routed this message to **technical_issue** and predicted **n
 
 This personal project explores three questions in Arabic customer support. What is the customer trying to do? How does the message sound? Which names, locations or identifiers should follow it to the agent?
 
-**What you can reproduce here.** The [executed notebook](notebooks/01_eda.ipynb), preprocessing, classical models and baseline results are in this repository. The CAMeLBERT training results below come from a separate Colab run. The Session 2 notebook and result files have not been committed. The integrated predictions come from a local Windows CPU run. The full training notebook, local inference implementation and trained weights are outside this snapshot. The [quick start](#run-locally) covers the published baselines.
+**Start here.** The [baseline notebook](notebooks/01_eda.ipynb), [Colab fine-tuning notebook](notebooks/02_finetune_colab.ipynb), [training loop](scripts/camelbert_batch2.py), [aggregate results](results/session_2/6f08118018d0/three_model_comparison.csv) and [local inference code](src/cx/predict.py) are available in this repository. The integrated predictions below come from a Windows CPU run. The [quick start](#run-locally) explains how to recreate the model artifacts, which are excluded from Git.
 
 ## Results
 
@@ -22,6 +22,8 @@ This personal project explores three questions in Arabic customer support. What 
 | TF-IDF + balanced LR | 841 | 70.38% | 67.27% | 65.92% | 43.55% |
 | Off-the-shelf CAMeLBERT-DA | 824 | 68.95% | 68.41% | **71.11%** | 44.78% |
 | **Fine-tuned CAMeLBERT-DA** | **918** | **76.82%** | **74.38%** | 70.46% | **45.90%** |
+
+[Training history](results/session_2/6f08118018d0/history.csv) · [Confusion matrix](results/session_2/6f08118018d0/confusion_matrix.csv) · [Class-level counts](results/session_2/6f08118018d0/correct_by_class.csv) · [Comparison chart](results/session_2/6f08118018d0/three_model_comparison.png)
 
 ¹ Both subgroup columns report **sentiment macro-F1** on overlapping slices of the same validation set. The Egyptian slice has 262 tweets and the sarcastic slice has 192. The model predicts sentiment in both cases. It does not detect sarcasm.
 
@@ -118,6 +120,8 @@ The local class order is negative, neutral, positive. The [reference checkpoint]
 
 ## Run locally
 
+### 1. Prepare the baseline data and models
+
 These steps reproduce the classical baseline workflow. Use Python 3.12 and [uv](https://docs.astral.sh/uv/). Run these commands from a terminal. The last command generates or replaces the local synthetic CSV.
 
 ```bash
@@ -165,6 +169,24 @@ print(sentiment.predict(messages)[0], intent.predict(messages)[0])
 The notebook recorded scikit-learn 1.10.0 and a warning about explicit `C`. Retain the locked environment for comparisons. For an upgrade, check equivalent regularization and rerun the baseline before comparing models.
 
 </details>
+
+### 2. Fine-tune in Colab
+
+Open [02_finetune_colab.ipynb](notebooks/02_finetune_colab.ipynb) on a GPU runtime. Upload [camelbert_batch2.py](scripts/camelbert_batch2.py) and [camelbert_batch3.py](scripts/camelbert_batch3.py) to `/content/` before running the notebook. The `%run -i` calls reuse variables from previous cells. Supply only `train.parquet` and `validation.parquet` from the baseline notebook's `data/processed/` directory when prompted.
+
+The training loop saves checkpoints under `MyDrive/Arabic_CX/session_2/`. In the export cell, set `MODEL_PATH = BEST_DIR` to use the best checkpoint from your own run. The saved example path points to Epoch 1 of the recorded experiment. The manual review and NER annotation prompts can be paused with `q`. Entity metrics require all 50 labels.
+
+### 3. Run the local analyzer
+
+Extract the exported sentiment weights, tokenizer and config directly into `models/sentiment_camelbert/`. The intent pipeline should be at `models/intent_baseline.joblib`. Use trusted artifacts you generated. The [NER loader](src/cx/predict.py) downloads its pinned Safetensors revision on first use. Set `CX_NER_MODEL` to a compatible local NER folder for offline use.
+
+```bash
+uv run python -m pytest -q tests/test_cx_session3.py
+uv run python -m src.cx.predict
+uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+The [FastAPI app](api/main.py) exposes `GET /health` and `POST /analyze`. Try `{"text":"طلب رقم ٤٨٣٩٢١ اتأخر في القاهرة"}` in the local `/docs` page. The [API tests](tests/test_cx_session3.py) use a substitute analyzer for routing and validation. The two measured examples above came from the CLI. The trained-model HTTP check is still pending.
 
 ## Data and leakage
 
@@ -621,7 +643,7 @@ They show that two calls completed. For a benchmark, time model loading separate
 
 | Open question | Evidence needed |
 |---|---|
-| Can another developer reproduce the Transformer run? | Publish a cleaned notebook, dependencies and aggregate metrics. Check the split counts and label map on restart. |
+| Can another developer reproduce the Transformer run? | Rerun the published notebook in a clean runtime and compare the split counts, label map and aggregate metrics with the recorded run. |
 | Which messages are missed? | Review all 20 sampled errors against complete text and record evidence for each category. |
 | Does entity extraction generalize? | Label the 50 synthetic diagnostic messages independently and measure exact-span precision, recall and F1 by type. |
 | Does the local API work with the trained weights? | Verify health, a valid Arabic request and invalid input. Measure repeat latency before setting service targets. |
