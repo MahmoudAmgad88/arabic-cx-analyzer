@@ -44,7 +44,7 @@ review_20.csv
 errors_reviewed.csv
 ner_human_labels.json
 ner_predictions.json
-
+docs/private interview materials/
 # Training checkpoints
 epoch_*/
 checkpoints/
