@@ -1,15 +1,15 @@
-# Session 3 | Local FastAPI smoke test
+# Local FastAPI smoke test
 
-Extract this archive at the existing arabic-cx-analyzer project root. It adds source, tests and notes. It uses the existing src/cx/preprocess.py module. Inspect any local filename conflicts before copying. Keep the two model directories private.
+A local Uvicorn run with the trained models returned HTTP 200 for `GET /health` and one Arabic `POST /analyze` request. The response included sentiment, intent and entity fields. This verifies the HTTP path for one input. Prediction quality and service throughput require separate evaluation.
+
+Run from the repository root with the locked environment and trusted local model artifacts.
 
 1. Copy the trained Epoch 1 config, tokenizer files and model.safetensors to models/sentiment_camelbert/. The config should sit directly inside the folder.
 2. Confirm that models/intent_baseline.joblib is your trusted, locally trained scikit-learn pipeline. Preserve your existing scikit-learn environment.
 3. Use the following PowerShell commands from the repository root.
 
 ~~~powershell
-uv add torch transformers fastapi pydantic uvicorn joblib
-uv add --dev httpx
-uv sync
+uv sync --locked
 uv run python -m pytest -q tests/test_cx_session3.py
 uv run python -m src.cx.predict
 uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
@@ -29,4 +29,4 @@ The GET /health route becomes available after the three models load. The include
 - Sentiment uses light_preprocess with the training limit of 64 tokens. A response flag reports truncation. Intent uses the saved pipeline on original input. NER uses the original string for character offsets. Character positions start at zero, excluding the end index.
 - Scores are uncalibrated probabilities. Latency measures the analysis function after model loading, excluding HTTP transport.
 - Input is limited to 500 characters for this demo. Entity extraction can miss unfamiliar formats and is unsuitable as the only redaction mechanism.
-- Next steps are a trained-model API check on your laptop, containerization, CI and the batch report. Review and NER annotation can resume independently.
+- Containerization, CI and the batch report remain future work. Review and NER annotation can resume independently.

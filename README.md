@@ -2,7 +2,7 @@
 
 **Egyptian Arabic · Sentiment classification · Intent routing · Entity extraction**
 
-[Results](#results) · [Local predictions](#local-predictions) · [Fine-tuning](#fine-tuning) · [Run locally](#run-locally) · [Data and leakage](#data-and-leakage) · [Error analysis](#error-analysis) · [Interview questions](#interview-questions) · [Next experiments](#next-experiments)
+[Results](#results) · [Local predictions](#local-predictions) · [Fine-tuning](#fine-tuning) · [Run locally](#run-locally) · [Data and leakage](#data-and-leakage) · [Error analysis](#error-analysis) · [Next experiments](#next-experiments)
 
 > **النت مش شغال من امبارح**  
 > “The internet hasn't worked since yesterday.”
@@ -14,6 +14,25 @@ This personal project explores three questions in Arabic customer support. What 
 **Start here.** The [baseline notebook](notebooks/01_eda.ipynb), [Colab fine-tuning notebook](notebooks/02_finetune_colab.ipynb), [training loop](scripts/camelbert_batch2.py), [aggregate results](results/session_2/6f08118018d0/three_model_comparison.csv) and [local inference code](src/cx/predict.py) are available in this repository. The integrated predictions below come from a Windows CPU run. The [quick start](#run-locally) explains how to recreate the model artifacts, which are excluded from Git.
 
 ## Results
+
+### Held-out sentiment test
+
+On 2,110 ArSarcasm tweets, fine-tuned CAMeLBERT improved macro-F1 by **4.53 percentage points** over balanced logistic regression. The gain was **7.51 points** on the 479 Egyptian tweets within that test set.
+
+| Test group | Model | Accuracy | Macro-F1 | Negative recall |
+|---|---|---:|---:|---:|
+| All | TF-IDF + balanced LR | 68.77% | 64.82% | 72.91% |
+| All | Fine-tuned CAMeLBERT-DA | **74.12%** | **69.35%** | **78.49%** |
+| Egyptian | TF-IDF + balanced LR | 64.51% | 60.83% | 76.99% |
+| Egyptian | Fine-tuned CAMeLBERT-DA | **71.40%** | **68.34%** | **78.24%** |
+
+The 95% paired bootstrap intervals for the macro-F1 gain were +2.3 to +6.9 points overall and +3.1 to +12.2 points for Egyptian tweets. Each of 1,000 resamples used the same tweet indices for both classifiers. The intervals reflect sampling variation with fixed models. They exclude variation from retraining.
+
+The comparison uses the checkpoint selected on validation. The off-the-shelf Transformer was evaluated only on validation. The synthetic intent test set remains reserved. Performance on customer conversations is unknown.
+
+[Aggregate test metrics](results/final_test.csv) · [Evaluation code](scripts/final_test_eval.py)
+
+### Validation and model selection
 
 **Fine-tuned CAMeLBERT classified 918 of 1,195 validation tweets correctly.** That is 77 more than balanced logistic regression (LR). Macro-F1 improved by **7.11 percentage points**, from 67.27% to 74.38%.
 
@@ -30,8 +49,6 @@ This personal project explores three questions in Arabic customer support. What 
 - **Model choice.** Epoch 1 had the best overall validation macro-F1. The reference classifier led on the Egyptian slice by 0.65 points and classified two more Egyptian tweets correctly. That small lead warrants a larger in-domain comparison.
 - **Intent.** A separate classifier got 100/100 synthetic validation messages right and only **4/10** independently phrased probes right. All validation topics also appeared in training. [See the diagnostic examples](#why-did-a-perfect-intent-score-fail-to-transfer).
 - **Entities.** The local run recovered an Arabic-digit order ID and a location. Entity-level precision and recall remain unmeasured.
-
-The 2,110 sentiment test tweets and 100 synthetic intent test messages remain reserved. These are validation and diagnostic results. Performance on real customer conversations remains unknown.
 
 [Baseline summary](results/session_1_summary.csv) · [Class weighting](results/baseline_comparison.csv) · [Subgroup metrics](results/subgroup_metrics.csv) · [Intent challenge](results/intent_challenge.csv)
 
@@ -114,10 +131,6 @@ The local class order is negative, neutral, positive. The [reference checkpoint]
 
 </details>
 
-## The one-minute explanation
-
-> I built an Arabic customer-message prototype that predicts sentiment and intent and extracts entities. After removing duplicate and overlapping tweets, I compared a character TF-IDF baseline with a Transformer on the same validation rows. Fine-tuning raised macro-F1 from 67.27% to 74.38%. Then I checked what improved. Compared with the off-the-shelf Transformer, the tuned model found 141 more neutral messages but missed 11 more negatives. That matters if the service team cares most about missed complaints. The intent model also exposed a weakness in my synthetic validation design. It got all 100 examples right, then missed six of ten fresh phrasings. I would validate routing on independently written Egyptian messages before acting on the scores.
-
 ## Run locally
 
 ### 1. Prepare the baseline data and models
@@ -186,7 +199,7 @@ uv run python -m src.cx.predict
 uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
-The [FastAPI app](api/main.py) exposes `GET /health` and `POST /analyze`. Try `{"text":"طلب رقم ٤٨٣٩٢١ اتأخر في القاهرة"}` in the local `/docs` page. The [API tests](tests/test_cx_session3.py) use a substitute analyzer for routing and validation. The two measured examples above came from the CLI. The trained-model HTTP check is still pending.
+The [FastAPI app](api/main.py) exposes `GET /health` and `POST /analyze`. Try `{"text":"طلب رقم ٤٨٣٩٢١ اتأخر في القاهرة"}` in the local `/docs` page. The [API tests](tests/test_cx_session3.py) use a substitute analyzer for routing and validation. The two measured examples above came from the CLI. A local Uvicorn run with the trained models returned HTTP 200 for `GET /health` and one Arabic `POST /analyze` request. The response included sentiment, intent and entity fields. This verifies the HTTP path for one input. Prediction quality and service throughput require separate evaluation.
 
 ## Data and leakage
 
@@ -195,7 +208,7 @@ The [FastAPI app](api/main.py) exposes `GET /health` and `POST /analyze`. Try `{
 ```mermaid
 flowchart TD
     A["10,547 Arabic tweets"] --> B["8,437 original training rows"]
-    A --> T["2,110 reserved test rows"]
+    A --> T["2,110 held-out test rows"]
     B --> C["8,286 after removing 151 conflicting rows"]
     C --> D["8,103 after removing 183 remaining duplicates"]
     D --> E["7,973 after removing 130 test overlaps"]
@@ -255,7 +268,7 @@ The tuned model got **193** validation messages right that the reference model m
 | Neutral | 600 | 337 | 478 | +141 | 66.67% | 79.67% |
 | Positive | 193 | 157 | 121 | −36 | 64.74% | 65.94% |
 
-**For complaint triage**, the reference model recovered 82.09% of negative tweets and the tuned model recovered 79.35%. The tuned model's higher negative precision (75.77% versus 67.07%) raised its negative F1. The preferred operating point depends on the cost of a missed complaint relative to an unnecessary escalation.
+**On the negative sentiment class**, the reference model recovered 82.09% of negative tweets and the tuned model recovered 79.35%. The tuned model's higher negative precision (75.77% versus 67.07%) raised its negative F1. Assess missed complaints separately using labeled complaint examples and the cost of unnecessary escalation.
 
 <details>
 <summary><strong>Fine-tuned confusion matrix and the most useful error checks</strong></summary>
@@ -399,246 +412,6 @@ To test negation, compare `عندي مشكلة` with `مفيش مشكلة` and `
 
 </details>
 
-## Interview questions
-
-67 short answers grouped by topic. For a five-minute review, start with the [one-minute explanation](#the-one-minute-explanation), then open **Metrics and model selection** and **Fine-tuning, inference and model trade-offs**. Try answering aloud before reading each answer.
-
-<details>
-<summary><strong>Problem framing and evidence</strong> · 7 questions</summary>
-
-**1. What is the difference between sentiment and intent?**  
-Sentiment describes the attitude. Intent describes the customer's goal. A calm cancellation request and an angry one can have the same intent.
-
-**2. Why two classifiers?**  
-The label sets and training sources differ. Separate pipelines let me evaluate and replace either task independently. They cannot enforce consistency between outputs.
-
-**3. Why use tweets for customer experience?**  
-They offer Arabic sentiment, dialect and sarcasm labels for a first benchmark. Transcripts add turn-taking, recognition errors and missing context. I need in-domain evaluation before making service claims.
-
-**4. How do you define the five intents?**  
-Billing covers money, technical issues cover faults, cancellation covers stopping a service, inquiry covers general information, and complaint covers dissatisfaction without a more specific request.
-
-**5. What if one message has two intents?**  
-I prioritize the explicit requested action. In “النت بيفصل وعايز ألغي”, cancellation is primary. Multi-label classification could preserve both if the workflow needed it.
-
-**6. How does intent differ from NER?**  
-Intent identifies a goal. Named entity recognition locates spans such as a person or organization. The prototype uses separate patterns to extract order IDs and phone numbers.
-
-**7. What can you claim today?**  
-I measured sentiment on a held-out validation split, tested synthetic intent generalization and ran integrated local inference. NER quality, production latency and live business impact remain open.
-
-</details>
-
-<details>
-<summary><strong>Data quality and experiment design</strong> · 10 questions</summary>
-
-**8. Why decode the Hugging Face labels?**  
-Reading `split.features[col].names` ties IDs to the dataset's own vocabulary. The model target is `sentiment`. The older `original_sentiment` annotation stays out of the features.
-
-**9. What is label noise here?**  
-Identical text sometimes has conflicting targets. Subjectivity or missing context could explain a disagreement. The rows alone cannot tell us which label is correct.
-
-**10. Why avoid majority voting?**  
-Nearly all conflicting texts appeared exactly twice with different labels. Voting ties, and keeping the first record depends on row order. I excluded those groups and documented the cost.
-
-**11. What is a normalization collision?**  
-Different raw messages become identical after cleaning. I compared raw text and both processed views before fitting, removing matches from training while preserving test rows.
-
-**12. What counts as leakage even without duplicate text?**  
-Fitting IDF on all documents lets validation frequencies affect training. Learning thresholds on test labels also biases the final estimate. Fit transformations on training and choose settings on validation.
-
-**13. Why three splits and why stratify?**  
-Training fits parameters, validation guides choices, and the held-out test estimates performance after selection. Stratifying by sentiment keeps class shares similar. It does not guarantee dialect balance.
-
-**14. Did cleaning bias the dataset?**  
-I compared label, dialect and sarcasm shares before and after cleaning. Overall changes were small, but Gulf representation fell and ambiguous cases were excluded. A sensitivity analysis could quantify the effect.
-
-**15. What is confounding here?**  
-Source is related to dialect mix and sentiment mix. A pooled Egyptian–MSA difference may reflect which sources contributed examples. Compare within source before claiming a dialect effect.
-
-**16. What is shortcut learning?**  
-A classifier may exploit an incidental correlation, such as a topic phrase unique to one synthetic intent. Evaluate on messages where the shortcut no longer works.
-
-**17. Why exclude sarcasm and dialect from the model?**  
-They are human annotations unavailable for a typical incoming message. I reserve them for auditing. A predicted dialect feature would need its own evaluation.
-
-</details>
-
-<details>
-<summary><strong>Arabic preprocessing and tests</strong> · 10 questions</summary>
-
-**18. What does the light cleaner do?**  
-Unicode NFC normalization, URL and mention placeholders, then whitespace cleanup. The stronger baseline cleaner also removes common diacritics and tatweel, folds alef forms and ى, and limits repeated letters.
-
-**19. Why normalize Arabic at all?**  
-Variants such as `أ` and `ا` fragment character counts. Folding them lets forms share features. Some distinctions disappear, so I keep the raw message.
-
-**20. Why keep negation and emojis?**  
-Removing مش from `مش كويسة` reverses meaning. Emojis can carry affect. Preserving them in text does not guarantee each emoji survives frequency filtering.
-
-**21. Why reduce long letter runs to two?**  
-It limits variation in `حلووووو` while keeping doubled letters. The cap is a heuristic. Reducing emphasis can also remove useful signal.
-
-**22. Why leave taa marbuta optional?**  
-Mapping ة to ه may join informal spellings of خدمة and خدمه, but also merges different forms. The recorded baseline leaves the option off.
-
-**23. Where can regex cleaning fail?**  
-A URL pattern that consumes all non-whitespace characters can swallow an attached hashtag or emoji. I would add regression tests before changing that rule.
-
-**24. Why preserve original text for NER?**  
-Normalization can change spelling and offsets. Preserve the original spans or maintain an offset map so extracted entities point to the right characters.
-
-**25. Why use lighter cleaning for a Transformer?**  
-A pretrained tokenizer may benefit from original spelling and emphasis. Compare cleaning variants on validation and choose sequence length from actual subword percentiles.
-
-**26. What is idempotency?**  
-Cleaning twice should give the same output as cleaning once. The suite checks one representative example. More diverse cases could expose exceptions.
-
-**27. How do you test preprocessing?**  
-Parameterized cases cover spelling, mentions, URLs, whitespace, repeated letters, emoji, negation and mixed scripts. Invalid input must raise TypeError. Passing tests says nothing by itself about classification quality.
-
-</details>
-
-<details>
-<summary><strong>Model mechanics and memory</strong> · 10 questions</summary>
-
-**28. Why TF-IDF instead of raw counts?**  
-It gives less relative weight to terms common across documents. The vectorizer uses sublinear term frequency and smoothed inverse document frequency, then scales each nonempty row to unit L2 length.
-
-**29. Can you write the formula?**  
-For a term appearing c times, `tf = 1 + ln(c)` when c is positive. With N training documents and df containing the term, `idf = ln((1+N)/(1+df)) + 1`. Multiply before normalization.
-
-**30. Why character n-grams for Egyptian Arabic?**  
-`ممتازة` and `ممتازه` share ممت, متا and تاز. Overlapping fragments tolerate some spelling and affix changes. A word-level comparison would be needed to measure the advantage.
-
-**31. What do the vectorizer settings mean?**  
-`analyzer="char"` spans 3–5 characters, including across spaces. `min_df=2` filters single-document fragments and `max_features=100000` caps vocabulary size.
-
-**32. Why a sparse matrix?**  
-The 6,770 × 100,000 matrix had 1,404,946 nonzeros and 99.7925% sparsity. Its CSR arrays used 16.10 MiB versus 5,165.10 MiB dense. Avoid materializing the full dense matrix.
-
-**33. Why logistic regression?**  
-It is a fast linear classifier for sparse inputs. Each class has a weight vector and bias. Softmax converts the scores into probabilities. Short local features limit its handling of context.
-
-**34. How does regularization work?**  
-L2 regularization discourages large coefficients. The recorded configuration used `C=1`, the inverse strength, `lbfgs` and up to 1,000 iterations. Stronger regularization can reduce overfitting or cause underfitting.
-
-**35. What happens at fit and predict time?**  
-Fit learns the vocabulary, IDF and classifier weights on training data. Predict reuses all three. Unseen features are ignored. If none survive, the intercepts drive the prediction.
-
-**36. Why a pipeline and why pass raw text?**  
-The vectorizer calls the same custom preprocessor during training and prediction. Passing raw text keeps cleanup inside one reusable object and reduces training-serving skew.
-
-**37. How expensive was training?**  
-The notebook recorded 4.17 s default, 4.72 s balanced and 0.079 s intent. Compressed models were about 2.93 MiB and 0.032 MiB. These are local run observations, not inference benchmarks.
-
-</details>
-
-<details>
-<summary><strong>Metrics and model selection</strong> · 11 questions</summary>
-
-**38. Why macro-F1?**  
-It averages one F1 per class with equal weight. A neutral-only classifier gets 50.21% validation accuracy and about 22.28% macro-F1. Positive-class failures matter even when positives are rare.
-
-**39. How do you explain precision and recall?**  
-Precision asks how many predicted positives were correct. Recall asks how many actual positives were found. The default model got 56/72 predicted positives right but found only 56/193 true positives.
-
-**40. How do accuracy, balanced accuracy and weighted F1 differ?**  
-Accuracy counts correct rows. Balanced accuracy averages recall across classes. Weighted F1 averages each class F1 in proportion to its true support. F1 is the harmonic mean of precision and recall.
-
-**41. How does balanced weighting work?**  
-For class c the weight is `N / (K × n_c)`. The training weights were 0.9898 negative, 0.6637 neutral and 2.0703 positive. They scale loss contributions without duplicating rows.
-
-**42. Why change only one parameter?**  
-Keeping examples, feature settings and optimizer fixed isolates the observed effect of class weights. Repeated splits or paired uncertainty estimates would strengthen the evidence.
-
-**43. Why did accuracy barely change?**  
-The diagonal changed by +28 negative, −83 neutral and +58 positive. That is three extra correct predictions, or 0.25 points of accuracy, alongside 4.93 points of macro-F1.
-
-**44. Would you accept lower accuracy?**  
-Yes, if the chosen objective improves and important error costs stay acceptable. Here accuracy rose slightly, but positive precision fell by 25.73 points.
-
-**45. Is weighting always better?**  
-No. It may increase false alarms. I would define the cost of missed complaints and unnecessary escalations, then validate the operating point against those costs.
-
-**46. Why evaluate Egyptian Arabic separately?**  
-It is the target dialect, but only 262 validation tweets are Egyptian. The balanced LR baseline had negative recall of 79.39% and neutral recall of 49.32%. The overall averages hide that gap.
-
-**47. Did sarcasm cause the lower macro-F1?**  
-The association is real in this split, but the class mix differs sharply. Only two sarcastic examples were positive. Compare class-matched groups and collect more minority examples.
-
-**48. Is a probability of 0.8 equivalent to 80% reliability?**  
-Only if calibration supports it. Check empirical frequencies in probability bins and evaluate calibration on separate data before using thresholds for escalation.
-
-</details>
-
-<details>
-<summary><strong>Synthetic data, review and deployment</strong> · 11 questions</summary>
-
-**49. Why generate intent messages?**  
-They make a small, reproducible prototype possible without customer logs. Fixed wording, topic cues, equal priors and single-label messages simplify the task.
-
-**50. What did the human review establish?**  
-A person confirmed an AI-assisted sample of 20 per intent across 30 templates. Eight sounded unnatural and 13 were ambiguous. The labels stayed unchanged. This was assisted quality control.
-
-**51. Why hide generated labels and when is kappa useful?**  
-Blind labeling reduces anchoring. Cohen's kappa adjusts agreement for chance. An AI draft informed by the generator and then confirmed by a person cannot establish independent human reliability.
-
-**52. How did you prevent template leakage?**  
-I kept entire template IDs together, split four/one/one per intent and checked normalized text overlap. Repeated topic phrases remained a separate shortcut.
-
-**53. How can 100% validation coexist with 4/10?**  
-All validation topics were familiar. New phrases such as الواي فاي واقع exposed vocabulary gaps. The ten examples are probes, too few for a reliable field estimate.
-
-**54. What would improve the intent dataset first?**  
-Collect independently written, consented Egyptian messages. Hold out topics and speakers, include typos and Arabizi, and define how to label multi-intent and out-of-scope cases.
-
-**55. Why did praise predict cancellation?**  
-The classifier must select one of five classes. A praise-only message has no suitable label. Evaluate an unknown class or a validation-tuned abstention policy.
-
-**56. Why keep notebooks and modules?**  
-The notebook makes exploration and results easy to inspect. Modules make transformations reusable and testable. A clean restart helps expose hidden notebook state.
-
-**57. How did you verify serialization?**  
-I reloaded both pipelines and compared validation predictions. I also checked sentiment probabilities with a numerical tolerance. A clean-environment load remains a separate check.
-
-**58. How would you serve and monitor it?**  
-Load trusted models once, validate input, test the API and measure CPU latency percentiles. Monitor errors, class mix, unknown messages and dialect-level metrics using reviewed labels.
-
-**59. How did you compare CAMeLBERT fairly?**  
-I reused the saved validation rows, aligned class names and reported the same subgroup metrics. The reference model shares data sources with the evaluation set, so I flag possible overlap.
-
-</details>
-
-<details>
-<summary><strong>Fine-tuning, inference and model trade-offs</strong> · 8 questions</summary>
-
-**60. Why choose 64 tokens?**  
-I measured tokenized training lengths with special tokens. The longest was 63 and the 99th percentile was 47. Dynamic padding reduces work further on batches of short messages.
-
-**61. Why give cross-entropy raw logits?**  
-Cross-entropy computes the log probabilities internally. Applying softmax first would change the objective. I use softmax for inference scores and argmax for the winning label.
-
-**62. What happens in one training step?**  
-I clear gradients, run a forward pass, scale the loss, backpropagate, unscale, clip the gradient norm and take an optimizer step. I advance the learning rate schedule only when the optimizer actually updates the weights.
-
-**63. Why restore Epoch 1?**  
-Validation macro-F1 decreased from 74.38% to 74.20% and validation loss increased. With patience of one, Epoch 1 remained the best saved checkpoint even though training loss kept falling.
-
-**64. How could a higher F1 hide more missed complaints?**  
-Compared with the reference checkpoint, negative precision improved while negative recall fell. I would evaluate recall and the human review workload at several thresholds on representative customer messages.
-
-**65. How do you avoid a label-order bug?**  
-I inspect each checkpoint's id2label mapping and remap the output columns by class name. Reference index 0 means positive, while index 0 in my model means negative.
-
-**66. How would you score NER?**  
-Count a true positive only when the message ID, start, end and entity type all match the human annotation. Score phone and order rules separately from learned entity types so the easy patterns cannot hide weak recognition of names.
-
-**67. What do two local timings tell you?**  
-They show that two calls completed. For a benchmark, time model loading separately, warm up the process, repeat representative requests and report sample size, machine, concurrency, median and p95.
-
-</details>
-
 ## Next experiments
 
 | Open question | Evidence needed |
@@ -646,7 +419,7 @@ They show that two calls completed. For a benchmark, time model loading separate
 | Can another developer reproduce the Transformer run? | Rerun the published notebook in a clean runtime and compare the split counts, label map and aggregate metrics with the recorded run. |
 | Which messages are missed? | Review all 20 sampled errors against complete text and record evidence for each category. |
 | Does entity extraction generalize? | Label the 50 synthetic diagnostic messages independently and measure exact-span precision, recall and F1 by type. |
-| Does the local API work with the trained weights? | Verify health, a valid Arabic request and invalid input. Measure repeat latency before setting service targets. |
+| How does the API behave under load? | Measure latency and throughput after warm-up under realistic concurrency. |
 | Would this work in a customer queue? | Evaluate on independently authored Egyptian messages, including unfamiliar topics, multi-intent requests and unknown cases. |
 
 Containerization, continuous integration and a local PySpark report remain follow-up work. Keep raw customer data, annotated reviews, credentials and model binaries out of public commits.

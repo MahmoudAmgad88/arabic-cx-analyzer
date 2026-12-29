@@ -1,0 +1,5 @@
+group,model,n,accuracy,macro_f1,negative_recall
+overall,TF-IDF + LR,2110,0.6877,0.6482,0.7291
+overall,Fine-tuned CAMeLBERT,2110,0.7412,0.6935,0.7849
+egypt,TF-IDF + LR,479,0.6451,0.6083,0.7699
+egypt,Fine-tuned CAMeLBERT,479,0.714,0.6834,0.7824

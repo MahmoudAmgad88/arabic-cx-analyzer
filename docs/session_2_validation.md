@@ -1,6 +1,6 @@
 # Arabic CX Analyzer | Session 2 validation
 
-**Decision.** Use Epoch 1 of CAMeLBERT-DA for the local sentiment prototype. On 1,195 held-out validation tweets it classified 918 correctly, 77 more than balanced logistic regression. The final test set stays reserved. The results apply to these tweets. Contact-centre performance is unknown.
+**Decision.** Use Epoch 1 of CAMeLBERT-DA for the local sentiment prototype. On 1,195 held-out validation tweets it classified 918 correctly, 77 more than balanced logistic regression. The [subsequent held-out test](../README.md#held-out-sentiment-test) compared the selected checkpoint with balanced LR. The results apply to these tweets. Contact-centre performance is unknown.
 
 | Validation group | Rows | Balanced LR macro-F1 | Tuned macro-F1 | Reference macro-F1 |
 | --- | ---: | ---: | ---: | ---: |
@@ -19,9 +19,3 @@ The manual PyTorch loop used AdamW at 0.00002, linear warmup (127 steps), FP16, 
 ### Remaining evidence
 
 The tuned classifier made 277 errors. In 244 cases either the label or the prediction was neutral. Both Transformers missed 178 tweets. Full manual review of 20 errors is pending. The NER prototype combines CAMeLBERT and phone/order rules. Human annotation and exact-span evaluation for the 50 synthetic messages are pending. No NER quality score is claimed. The intent pipeline also uses synthetic data and got only 4 of 10 fresh phrasings right.
-
-### Interview practice
-
-**Why keep the reference model in the report?** It identified a trade-off in negative recall and provided a second view on dialect performance. Possible training overlap limits conclusions about generalization.
-
-**Does a high score mean the response is safe to automate?** The probabilities are uncalibrated. I would check calibration and measure missed complaints at candidate operating thresholds on representative customer messages before selecting an automation policy.
